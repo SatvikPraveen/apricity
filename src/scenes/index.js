@@ -2,4 +2,5 @@
 export const PLACES = [
   { id: 'snow', name: 'Snow mountain', load: () => import('./snow/index.js') },
   { id: 'rain', name: 'Rain and paper boats', load: () => import('./rain/index.js') },
+  { id: 'beach', name: 'Beach', load: () => import('./beach/index.js') },
 ];
