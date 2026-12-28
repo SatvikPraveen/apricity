@@ -19,6 +19,10 @@ Choose a place from the drop-down and move.
 
 ## Play
 
+**Play it in your browser: https://satvikpraveen.github.io/apricity/**
+
+To run it on your own computer:
+
 ```
 npm start
 ```
