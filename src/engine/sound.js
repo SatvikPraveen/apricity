@@ -26,14 +26,25 @@ export class Sound {
     const data = this.noise.getChannelData(0);
     for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
 
-    // Wind: low noise whose volume and brightness wander slowly.
-    const wind = this.loop({ type: 'lowpass', frequency: 320, Q: 0.6 }, 0.1);
-    for (const [target, rate, amount] of [[wind.gain.gain, 0.07, 0.05], [wind.filter.frequency, 0.11, 140]]) {
-      const wander = new OscillatorNode(ac, { frequency: rate });
-      wander.connect(new GainNode(ac, { gain: amount })).connect(target);
-      wander.start();
-    }
-    this.crunch = this.loop({ type: 'bandpass', frequency: 900, Q: 0.8 }, 0);
+    this.background = this.loop({ type: 'lowpass', frequency: 320, Q: 0.6 }, 0);
+    const wander = new OscillatorNode(ac, { frequency: 0.08 });
+    this.wander = new GainNode(ac, { gain: 0 });
+    wander.connect(this.wander).connect(this.background.gain.gain);
+    wander.start();
+    this.friction = this.loop({ type: 'bandpass', frequency: 900, Q: 0.8 }, 0);
+    this.setAmbience(this.ambience);
+  }
+
+  /** The steady background of a place: wind, rain, surf or a quiet room. */
+  setAmbience(ambience = {}) {
+    this.ambience = ambience;
+    if (!this.context) return;
+    const { frequency = 320, volume = 0.1, wander = 0.05 } = ambience;
+    const now = this.context.currentTime;
+    this.background.filter.frequency.setTargetAtTime(frequency, now, 0.5);
+    this.background.gain.gain.setTargetAtTime(volume, now, 0.5);
+    this.wander.gain.setTargetAtTime(wander, now, 0.5);
+    this.friction.gain.gain.setTargetAtTime(0, now, 0.05);
   }
 
   loop(filterOptions, volume) {
@@ -46,13 +57,13 @@ export class Sound {
     return { filter, gain };
   }
 
-  /** Snow under a rolling ball. speed is 0 to 1; larger balls sound lower. */
-  roll(speed, size) {
+  /** Something being rubbed. speed is 0 to 1; heavier things sound lower. */
+  rub(speed, weight = 0.3) {
     if (!this.on) return;
     const now = this.context.currentTime;
     const texture = 0.6 + Math.random() * 0.8;
-    this.crunch.gain.gain.setTargetAtTime(speed * 0.16 * texture, now, 0.04);
-    this.crunch.filter.frequency.setTargetAtTime(1300 - 900 * size, now, 0.1);
+    this.friction.gain.gain.setTargetAtTime(speed * 0.16 * texture, now, 0.04);
+    this.friction.filter.frequency.setTargetAtTime(1300 - 900 * weight, now, 0.1);
   }
 
   /** One soft knock. weight 0 is a pat, 1 is a distant avalanche. */
@@ -68,5 +79,19 @@ export class Sound {
     gain.gain.setTargetAtTime(0, now + 0.03 + weight * 0.1, fade / 3);
     source.connect(filter).connect(gain).connect(this.master);
     source.start(now, Math.random() * 2, fade * 3);
+  }
+
+  /** A quiet bell-like note. */
+  chime(frequency, volume = 0.08) {
+    if (!this.on) return;
+    const ac = this.context;
+    const now = ac.currentTime;
+    const tone = new OscillatorNode(ac, { frequency });
+    const gain = new GainNode(ac, { gain: 0 });
+    gain.gain.linearRampToValueAtTime(volume, now + 0.02);
+    gain.gain.setTargetAtTime(0, now + 0.03, 0.6);
+    tone.connect(gain).connect(this.master);
+    tone.start(now);
+    tone.stop(now + 4);
   }
 }

@@ -1,0 +1,4 @@
+/** Every place, in the order of the drop-down. Each loads when first chosen. */
+export const PLACES = [
+  { id: 'snow', name: 'Snow mountain', load: () => import('./snow/index.js') },
+];

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Nine quiet places to play with a cursor." />
+    <meta name="theme-color" content="#252d49" />
+    <title>Apricity</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <canvas id="stage" aria-label="A scene to play in with your cursor or finger"></canvas>
+    <div id="veil" class="closed" aria-hidden="true"></div>
+    <header>
+      <h1 title="Apricity: the warmth of the sun on a cold winter day">Apricity</h1>
+      <label class="places">
+        <span class="unseen">Choose a place</span>
+        <select id="place"></select>
+      </label>
+      <nav aria-label="Options">
+        <button id="again" type="button">Start fresh</button>
+        <button id="save" type="button">Save picture</button>
+        <button id="calm" type="button" aria-pressed="false">Full motion</button>
+        <button id="sound" type="button" aria-pressed="false">Sound off</button>
+      </nav>
+    </header>
+    <p id="hint" role="status"></p>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>
