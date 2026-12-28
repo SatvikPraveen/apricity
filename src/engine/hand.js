@@ -14,7 +14,8 @@ export class Hand {
     if (this.pressed && !pointer.down) this.released = true;
     this.down = pointer.down;
     this.present = pointer.present;
-    if (pointer.jumped || this.pressed?.touch) {
+    // A press starts exactly where it happened, not where smoothing had got to.
+    if (pointer.jumped || this.pressed) {
       this.x = pointer.x;
       this.y = pointer.y;
       this.vx = this.vy = 0;
