@@ -7,4 +7,5 @@ export const PLACES = [
   { id: 'lanterns', name: 'Lantern lake', load: () => import('./lanterns/index.js') },
   { id: 'garden', name: 'Zen garden', load: () => import('./garden/index.js') },
   { id: 'window', name: 'Misty window', load: () => import('./window/index.js') },
+  { id: 'dandelions', name: 'Dandelion field', load: () => import('./dandelions/index.js') },
 ];
