@@ -129,7 +129,7 @@ export default function beach(env) {
 
     for (const t of things) if (t !== held) stand(t, dt);
     sea(dt);
-    for (let i = 0; i < 4; i++) ground.settle();
+    for (let i = 0; i < 14; i++) ground.settle();
     grains.update(dt, 700);
     for (const g of grains.items) if (g.y > ground.surface(g.x) + 3) g.age = g.life;
     things = things.filter((t) => t.firm > 0.12);

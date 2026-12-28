@@ -92,7 +92,7 @@ export class Ground {
       const excess = Math.abs(drop) - this.maxDrop;
       if (excess <= 0) continue;
       const [high, low] = drop > 0 ? [i, i + 1] : [i + 1, i];
-      const moved = Math.min(this.depth[high], excess * 0.25);
+      const moved = Math.min(this.depth[high], excess * 0.45);
       this.depth[high] -= moved;
       this.depth[low] += moved;
     }

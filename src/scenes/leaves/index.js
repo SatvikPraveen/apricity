@@ -186,18 +186,21 @@ export default function leaves(env) {
       // Leaves above a lower neighbour slide down to it, which rounds the pile.
       const [l0, r0] = [total[i - 1] ?? Infinity, total[i + 1] ?? Infinity];
       const lower = Math.min(l0, r0);
-      if (total[i] > lower + BIN * 0.62 && under > lower) {
+      if (total[i] > lower + BIN * 0.62 && under > Math.max(lower, total[i] - LAYER * 5)) {
+        // Only the top few go at once; a whole column would leap back and forth.
         // With room on both sides, leave by the nearer one, or it would dither.
         const both = Math.max(l0, r0) < total[i] - BIN * 0.62;
         const left = both ? l.x < (i + 0.5) * BIN : l0 < r0;
-        l.x += (left ? -1 : 1) * (90 + (total[i] - lower) * 5) * dt;
+        l.x += (left ? -1 : 1) * (120 + Math.min(700, (total[i] - lower) * 14)) * dt;
       }
       bins[i] += LAYER;
       l.y += (soil(l.x) - under - l.y) * ease(14, dt);
 
-      const low = hand.present && hand.y > l.y - 34 && hand.y < H;
+      const low = hand.present && hand.y > soil(l.x) - total[i] - 34 && hand.y < H;
       const dx = l.x - hand.x;
-      if (low && Math.abs(dx) < 34 && Math.abs(hand.vx) > 12) {
+      // A tall pile is pushed from further away than a thin scatter.
+      const reach = 34 + total[i] * 0.8;
+      if (low && Math.abs(dx) < reach && Math.abs(hand.vx) > 12) {
         const dir = Math.sign(hand.vx);
         if (Math.abs(hand.vx) > LIFT) {
           if (Math.random() < dt * 26) {
@@ -209,7 +212,7 @@ export default function leaves(env) {
           }
         } else if (dx * dir > -26) {
           const before = l.x;
-          l.x = clamp(l.x + hand.vx * dt * (0.8 + l.size * 0.45), 8, W - 8);
+          l.x = clamp(l.x + hand.vx * dt * (dx * dir < 0 ? 1.12 : 1.12 * (1 - (dx * dir) / reach)), 8, W - 8);
           l.angle += (l.x - before) * 0.03;
           sliding++;
         }
