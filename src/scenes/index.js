@@ -8,4 +8,5 @@ export const PLACES = [
   { id: 'garden', name: 'Zen garden', load: () => import('./garden/index.js') },
   { id: 'window', name: 'Misty window', load: () => import('./window/index.js') },
   { id: 'dandelions', name: 'Dandelion field', load: () => import('./dandelions/index.js') },
+  { id: 'pottery', name: 'Pottery wheel', load: () => import('./pottery/index.js') },
 ];
