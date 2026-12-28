@@ -59,6 +59,7 @@ select:hover, button:hover { background-color: rgb(24 28 46 / 0.8); }
   background: rgb(24 28 46 / 0.6);
   font-size: 17px;
   text-align: center;
+  text-wrap: balance;
   opacity: 0;
   transition: opacity 0.5s ease;
   pointer-events: none;

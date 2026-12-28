@@ -62,7 +62,10 @@ async function go(id) {
   }
 }
 
+const touch = matchMedia('(hover: none)').matches;
+
 function say(text) {
+  if (text && touch) text = text.replace('Click', 'Tap').replace('click', 'tap').replace('the cursor', 'a finger');
   if (text === hint) return;
   hint = text;
   const el = $('hint');
