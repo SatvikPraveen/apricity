@@ -75,6 +75,16 @@ export class Ground {
     }
   }
 
+  /** Press a strip flat, as when something heavy is set down on it. */
+  level(x0, x1) {
+    const from = clamp(Math.ceil(x0 / this.step), 0, this.count - 1);
+    const to = clamp(Math.floor(x1 / this.step), 0, this.count - 1);
+    let sum = 0;
+    for (let i = from; i <= to; i++) sum += this.base[i] - this.depth[i];
+    const flat = sum / (to - from + 1);
+    for (let i = from; i <= to; i++) this.depth[i] = this.base[i] - flat;
+  }
+
   /** Let slopes that are too steep slide. Moves material, never creates it. */
   settle() {
     for (let i = 0; i < this.count - 1; i++) {
