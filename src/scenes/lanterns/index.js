@@ -1,5 +1,6 @@
 import { canvas } from '../../engine/grain.js';
 import { Hand, Hints } from '../../engine/hand.js';
+import { Sweep } from '../../engine/history.js';
 import { clamp, ease, lerp, seeded } from '../../engine/maths.js';
 import { disc, pines, ridge, sheet, sky } from '../../engine/scenery.js';
 
@@ -19,6 +20,9 @@ export default function lanterns(env) {
   let stars = [];
   let held = null;
   let clock = 0;
+  let made = 0;
+  let commit = null; // makes the current press an undo step
+  const sweep = new Sweep(() => env.mark('sweep'));
 
   // Nearer the viewer is lower on the screen and larger.
   const depth = (y) => clamp((y - shore) / (H - shore), 0, 1);
@@ -81,7 +85,7 @@ export default function lanterns(env) {
 
   function light(x, y) {
     if (list.length >= MOST) list.splice(list.findIndex((l) => l !== held), 1);
-    const l = { x, y, vx: 0, vy: 0, lit: 0, sky: y < shore, size: y < shore ? 0.8 : scaleAt(y), phase: Math.random() * 7, hue: Math.random() };
+    const l = { id: ++made, x, y, vx: 0, vy: 0, lit: 0, sky: y < shore, size: y < shore ? 0.8 : scaleAt(y), phase: Math.random() * 7, hue: Math.random() };
     list.push(l);
     return l;
   }
@@ -94,14 +98,19 @@ export default function lanterns(env) {
     if (hand.pressed) {
       const { x, y } = hand.pressed;
       held = [...list].reverse().find((l) => Math.hypot(l.x - x, l.y - 14 * l.size - y) < 27 * l.size + 6) ?? null;
-      if (!held) {
+      if (held) commit = env.prepare(held.id);
+      else {
+        env.mark(made + 1); // it is not here yet, so undoing takes it away
+        commit = null;
         held = light(x, y);
         hints.done(y < shore ? 'sky' : 'water');
         if (y > shore) ring(x, y, 1);
         env.sound.chime(NOTES[Math.floor(clamp(x / W, 0, 0.999) * NOTES.length)]);
       }
     }
+    sweep.update(dt);
     if (held) {
+      if (hand.speed > 25) commit?.();
       held.vx = clamp((hand.x - held.x) * 11, -500, 500);
       held.vy = clamp((hand.y + 12 * held.size - held.y) * 11, -500, 500);
       if (hand.released || !hand.down) {
@@ -119,6 +128,8 @@ export default function lanterns(env) {
       l.lit = Math.min(1, l.lit + dt * 0.9);
       if (l !== held) {
         const push = hand.near(l.x, l.y - 14 * l.size, 150) * (hand.speed > 25 ? 1 : 0);
+        // Mostly sideways movement is meant to guide; passing by is not.
+        if (push > 0.15 && Math.abs(hand.vx) > 180 && Math.abs(hand.vx) > 2 * Math.abs(hand.vy)) sweep.touch();
         if (push > 0.1 && hand.speed > 120) guided = true;
         l.vx += clamp(hand.vx, -700, 700) * push * dt * 1.7;
         l.vy += clamp(hand.vy, -700, 700) * push * dt * (l.sky ? 1.2 : 0.8);
@@ -247,8 +258,35 @@ export default function lanterns(env) {
     if (held) lantern(ctx, held);
   }
 
+  /** One lantern by its number, where they all are ('sweep'), or everything ('all'). */
+  function capture(key) {
+    if (key === 'all' || key === 'sweep') return { W, H, list: structuredClone(list), stars: structuredClone(stars) };
+    return { W, H, one: structuredClone(list.find((l) => l.id === key) ?? null) };
+  }
+
+  function restore(state, key) {
+    const kept = structuredClone(state);
+    for (const l of [...(kept.list ?? []), kept.one]) {
+      if (!l) continue;
+      l.x *= W / state.W;
+      l.y *= H / state.H;
+      l.vx = l.vy = 0;
+    }
+    if (key === 'all') {
+      ({ list, stars } = kept);
+      made = Math.max(made, ...list.map((l) => l.id)); // numbers stay unique
+    } else if (key === 'sweep') {
+      const was = new Map(kept.list.map((l) => [l.id, l]));
+      list = list.map((l) => was.get(l.id) ?? l);
+    } else {
+      list = list.filter((l) => l.id !== key);
+      if (kept.one) list.push(kept.one);
+    }
+    held = null;
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 240, volume: 0.09, wander: 0.03 },
     hint: () => hints.next(),
     cursor: () => (held ? 'grabbing' : 'default'),
