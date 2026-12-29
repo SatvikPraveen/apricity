@@ -1,5 +1,6 @@
 import { canvas, stipple } from '../../engine/grain.js';
 import { Hand, Hints } from '../../engine/hand.js';
+import { Sweep } from '../../engine/history.js';
 import { clamp, ease, noise1d, seeded, smoothstep } from '../../engine/maths.js';
 import { disc, ridge, sheet, sky } from '../../engine/scenery.js';
 
@@ -19,6 +20,8 @@ export default function leaves(env) {
   let list = [];
   let clock = 0;
   let shed = 0;
+  let fallen = 0;
+  const sweep = new Sweep(() => env.mark());
 
   const most = () => clamp(Math.round(W / 3.2), 240, 460);
   const soil = (x) => ground[clamp(Math.round(x), 0, ground.length - 1)];
@@ -140,7 +143,7 @@ export default function leaves(env) {
 
   function fresh() {
     const l = {
-      x: Math.random() * W, y: -20 - Math.random() * 60, vx: 0, vy: 0, angle: Math.random() * 7, spin: 0,
+      id: ++fallen, x: Math.random() * W, y: -20 - Math.random() * 60, vx: 0, vy: 0, angle: Math.random() * 7, spin: 0,
       flip: Math.random() * 7, size: 0.42 + Math.random() * 0.24, look: Math.floor(Math.random() * sprites.length), rest: false, still: 0,
     };
     list.push(l);
@@ -155,8 +158,10 @@ export default function leaves(env) {
       shed = 0;
       if (list.length < most()) fresh();
     }
+    sweep.update(dt);
     if (hand.pressed) {
       const { x, y } = hand.pressed;
+      if (list.some((l) => Math.hypot(l.x - x, l.y - y - 25) < 190)) env.mark();
       let moved = 0;
       for (const l of list) {
         const dx = l.x - x;
@@ -202,6 +207,7 @@ export default function leaves(env) {
       const reach = 34 + total[i] * 0.8;
       if (low && Math.abs(dx) < reach && Math.abs(hand.vx) > 12) {
         const dir = Math.sign(hand.vx);
+        sweep.touch();
         if (Math.abs(hand.vx) > LIFT) {
           if (Math.random() < dt * 26) {
             l.rest = false;
@@ -264,8 +270,23 @@ export default function leaves(env) {
     }
   }
 
+  const capture = () => ({ W, H, list: structuredClone(list) });
+
+  function restore(state, key) {
+    const now = { width: W, height: H };
+    const kept = structuredClone(state.list);
+    // Leaves that have come down since then stay: that was the weather.
+    const known = new Set(kept.map((l) => l.id));
+    const since = key === 'all' ? [] : list.filter((l) => !known.has(l.id));
+    fallen = Math.max(fallen, ...known); // numbers stay unique
+    list = [...kept, ...since.slice(0, Math.max(0, most() - kept.length))];
+    if (state.W === W && state.H === H) return;
+    ({ W, H } = state);
+    resize(now);
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 620, volume: 0.07, wander: 0.045 },
     hint: () => hints.next(),
     state: () => ({ list, highest: Math.max(...bins), flying: list.filter((l) => !l.rest).length, soil }),
