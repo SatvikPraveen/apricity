@@ -15,12 +15,14 @@ export default function leaves(env) {
     sweep: 'Move slowly along the ground to sweep the leaves together',
     scatter: 'Now swipe through the pile, fast',
     gust: 'Click for a burst of wind',
+    away: 'Sweep leaves off the side to clear them away',
   });
   let W, H, backdrop, ground, bins, total, sprites;
   let list = [];
   let clock = 0;
   let shed = 0;
   let fallen = 0;
+  let cleared = 0;
   const sweep = new Sweep(() => env.mark());
 
   const most = () => clamp(Math.round(W / 3.2), 240, 460);
@@ -218,12 +220,20 @@ export default function leaves(env) {
           }
         } else if (dx * dir > -26) {
           const before = l.x;
-          l.x = clamp(l.x + hand.vx * dt * (dx * dir < 0 ? 1.12 : 1.12 * (1 - (dx * dir) / reach)), 8, W - 8);
+          const side = dir < 0 ? hand.x : W - hand.x;
+          // Right at the side, the whole armful goes over the edge.
+          const push = dx * dir < 0 || side < 60 ? 1.12 : 1.12 * (1 - (dx * dir) / reach);
+          l.x += hand.vx * dt * push;
+          if (l.x < 4 || l.x > W - 4) l.away = true;
           l.angle += (l.x - before) * 0.03;
           sliding++;
         }
       }
     }
+    const before = list.length;
+    list = list.filter((l) => !l.away);
+    cleared += before - list.length;
+    if (cleared > 20) hints.done('away');
     if (sliding > 25) hints.done('sweep');
     if (thrown > 6) hints.done('scatter');
     env.sound.rub(sliding ? clamp(hand.speed / 800, 0, 0.7) * Math.min(1, sliding / 12) : clamp(thrown / 8, 0, 0.8), 0.1);
@@ -247,8 +257,12 @@ export default function leaves(env) {
     l.x += l.vx * dt;
     l.y += l.vy * dt;
     if (l.x < 6 || l.x > W - 6) {
-      l.x = clamp(l.x, 6, W - 6);
-      l.vx *= -0.3;
+      // Thrown leaves leave; drifting ones are kept in.
+      if (Math.abs(l.vx) > 170) l.away = l.x < -25 || l.x > W + 25;
+      else {
+        l.x = clamp(l.x, 6, W - 6);
+        l.vx *= -0.3;
+      }
     }
     if (l.vy > 0 && l.y > soil(l.x) - bins[bin(l.x)]) {
       l.rest = true;
