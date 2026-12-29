@@ -43,7 +43,8 @@ select {
 option { background: var(--night); color: var(--ink); }
 nav { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
 button { padding: 0 13px; }
-select:hover, button:hover { background-color: rgb(24 28 46 / 0.8); }
+button:disabled { opacity: 0.45; cursor: default; }
+select:hover, button:not(:disabled):hover { background-color: rgb(24 28 46 / 0.8); }
 :focus-visible { outline: 2px solid #f3b98a; outline-offset: 2px; }
 
 #hint {
@@ -72,5 +73,5 @@ select:hover, button:hover { background-color: rgb(24 28 46 / 0.8); }
   h1 { font-size: 23px; }
   .places { margin-left: auto; }
   nav { width: 100%; margin: 0; gap: 6px; }
-  button { flex: 1; padding: 0 4px; font-size: 13px; }
+  button { flex: 1 1 auto; padding: 0 5px; font-size: 13px; }
 }
