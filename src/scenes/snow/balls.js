@@ -196,7 +196,9 @@ export class Balls {
     const gap = (hand.x + b.side * Math.sqrt(reach * reach - dy * dy) - b.x) * b.side;
     if (gap <= 0) return;
     const speed = Math.min(gap / dt, Math.abs(hand.vx) * 1.05 + 40, lerp(1100, 300, b.r / LARGEST));
-    if (b.vx * b.side < speed) b.vx = b.side * speed;
+    if (b.vx * b.side >= speed) return;
+    this.on.push?.(b);
+    b.vx = b.side * speed;
   }
 
   separate(dt) {

@@ -1,5 +1,6 @@
 import { Ground } from '../../engine/ground.js';
 import { stipple } from '../../engine/grain.js';
+import { Sweep } from '../../engine/history.js';
 import { clamp, ease, noise1d, smoothstep } from '../../engine/maths.js';
 import { Puffs } from '../../engine/particles.js';
 import { disc, pines, ridge, sheet, sky } from '../../engine/scenery.js';
@@ -26,8 +27,10 @@ export default function snow(env) {
   let ploughed = 0;
   let gust = 0;
   let clock = 0;
+  const sweep = new Sweep(() => env.mark());
 
   const events = {
+    push: () => sweep.touch(),
     drop(b, speed) {
       puffs.burst(b.x, b.y + b.r, 6 + b.r / 5, speed * 0.4, 3, 0.8);
       sound.thump(clamp(b.r / 200, 0.05, 0.4));
@@ -170,6 +173,7 @@ export default function snow(env) {
   }
 
   function press({ x, y }) {
+    const commit = env.prepare();
     const slot = slotAt(x, y);
     let t = trinketAt(x, y);
     if (!t && slot >= 0) {
@@ -182,13 +186,13 @@ export default function snow(env) {
       Object.assign(t, pose(t), { ball: null, vy: 0 });
       trinkets.splice(trinkets.indexOf(t), 1);
       trinkets.push(t);
-      held = { trinket: t };
+      held = { trinket: t, commit, x, y };
       return;
     }
     const ball = balls.at(x, y);
     if (!ball) return;
     balls.grab(ball);
-    held = { ball, ox: ball.x - x, oy: ball.y - y };
+    held = { ball, ox: ball.x - x, oy: ball.y - y, commit, x, y };
   }
 
   function letGo() {
@@ -198,6 +202,7 @@ export default function snow(env) {
     }
     const t = held.trinket;
     if (t) {
+      held.commit();
       const ball = balls.at(t.x, t.y) ?? balls.list.find((b) => Math.hypot(b.x - t.x, b.y - t.y) < b.r * 1.45);
       if (ball && ball.r > 9) {
         const spot = TRINKETS[t.kind].place((t.x - ball.x) / ball.r, (t.y - ball.y) / ball.r);
@@ -214,6 +219,9 @@ export default function snow(env) {
   function update(dt, pointer) {
     clock += dt;
     for (const p of pointer.takePresses()) press(p);
+    sweep.update(dt);
+    // Only a press that moves something counts as a step.
+    if (held && Math.hypot(pointer.x - held.x, pointer.y - held.y) > 4) held.commit();
     if (held && !pointer.down) letGo();
     if (pointer.jumped) last = { x: pointer.x, y: pointer.y };
     pointer.jumped = false;
@@ -275,6 +283,7 @@ export default function snow(env) {
     if (x < balls.left + SMALLEST || x > edge - 25) return;
     if (balls.list.some((b) => Math.abs(b.x - x) < b.r + 34 || (b.x - x) * dir > 0 && Math.abs(b.x - x) < 170 && b.vx * dir > 5)) return;
     if (ground.sample(ground.depth, x) < 9) return;
+    sweep.touch();
     balls.make(x, SMALLEST);
     ploughed = 0;
   }
@@ -392,10 +401,29 @@ export default function snow(env) {
     drawFlakes(ctx, true);
   }
 
+  function capture() {
+    // Cloned together, so a hat still knows which ball it sits on.
+    return structuredClone({ W, H, edge, level, balls: balls.list, trinkets, depth: ground.depth });
+  }
+
+  function restore(state) {
+    const now = { width: W, height: H };
+    const kept = structuredClone(state);
+    ({ W, H, edge, level, trinkets } = kept);
+    balls.list = kept.balls;
+    for (const b of balls.list) b.held = false;
+    held = null;
+    ploughed = 0;
+    if (W !== now.width || H !== now.height) resize(now);
+    else ground.depth.set(kept.depth);
+  }
+
   return {
     resize,
     update,
     draw,
+    capture,
+    restore,
     ambience: { frequency: 320, volume: 0.1, wander: 0.05 },
     hint: () => {
       const next = Object.keys(HINTS).find((k) => !done.has(k));
