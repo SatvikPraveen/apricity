@@ -16,6 +16,8 @@ export default function garden(env) {
     rake: 'Press and drag to rake the sand',
     stone: 'Move a stone, and rings will settle around it',
     petals: 'Wave the cursor to blow the petals about',
+    smooth: 'Double-click the sand to smooth a patch',
+    aside: 'Carry a stone onto the moss to set it aside',
   });
   let W, H, bed, sand, raked, grain, frame;
   let stones = [];
@@ -147,8 +149,31 @@ export default function garden(env) {
     furrow((sx, sy) => sand.ellipse(s.x + sx, s.y + sy, rx, ry, 0, from, to), 0.45, 0.9);
   }
 
-  const stoneAt = (x, y) => stones.find((s) => Math.hypot((x - s.x) / 1.1, (y - s.y) / 0.9) < s.r + 3);
+  /** A stone set aside on the moss is drawn smaller, to fit the border. */
+  const shrink = (s) => 1 - (s.aside ?? 0) * (1 - 15 / s.r);
+  const stoneAt = (x, y) => stones.find((s) => Math.hypot((x - s.x) / 1.1, (y - s.y) / 0.9) < s.r * shrink(s) + 3);
+
+  function smooth(x, y) {
+    commit?.();
+    sand.fillStyle = SAND;
+    sand.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      const r = 66 + Math.sin(a * 5 + x) * 3 + Math.sin(a * 9 + y) * 2;
+      sand.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r * 0.9);
+    }
+    sand.fill();
+    env.sound.rub(0.5, 0.2);
+    hints.done('smooth');
+  }
   const inBed = (x, y, m = 0) => x > bed.x + m && x < bed.x + bed.w - m && y > bed.y + m && y < bed.y + bed.h - m;
+
+  /** The nearest place on the moss, at the sides or below. */
+  function border(x, y) {
+    const mid = bed.y + bed.h + 26;
+    if (y > bed.y + bed.h - 4) return { x: clamp(x, 18, W - 18), y: mid };
+    return { x: x < W / 2 ? 11 : W - 11, y: clamp(y, bed.y + 20, mid) };
+  }
 
   function update(dt, pointer) {
     hand.update(pointer, dt);
@@ -157,27 +182,37 @@ export default function garden(env) {
       const { x, y } = hand.pressed;
       commit = env.prepare();
       held = stoneAt(x, y) ?? null;
+      if (!held && hand.pressed.double && inBed(x, y)) smooth(x, y);
       if (held) {
+        if (!held.aside) commit(); // even a touch draws its rings afresh
         held.growing = 0;
         held.ox = held.x - x;
         held.oy = held.y - y;
         // The stone leaves smooth sand where it lay.
+        held.bare = !held.aside;
         sand.fillStyle = SAND;
         sand.beginPath();
         sand.ellipse(held.x, held.y, held.r * 1.1 + 5, held.r * 0.9 + 5, 0, 0, 7);
-        sand.fill();
+        if (held.bare) sand.fill();
       } else last = null;
     }
     let raking = 0;
     if (held) {
       if (hand.speed > 25) commit?.();
       const m = held.r * 0.9;
-      held.x += (clamp(hand.x + held.ox, bed.x + m, bed.x + bed.w - m) - held.x) * ease(15, dt);
-      held.y += (clamp(hand.y + held.oy, bed.y + m, bed.y + bed.h - m) - held.y) * ease(15, dt);
+      const moss = !inBed(hand.x, Math.max(hand.y, bed.y + 1), 4);
+      const [x, y] = [hand.x + held.ox, hand.y + held.oy];
+      const goal = moss ? border(hand.x, hand.y) : { x: clamp(x, bed.x + m, bed.x + bed.w - m), y: clamp(y, bed.y + m, bed.y + bed.h - m) };
+      held.x += (goal.x - held.x) * ease(15, dt);
+      held.y += (goal.y - held.y) * ease(15, dt);
+      held.aside = (held.aside ?? 0) + ((moss ? 1 : 0) - (held.aside ?? 0)) * ease(11, dt);
       if (hand.released || !hand.down) {
-        held.growing = 0.01;
+        const moss = !inBed(hand.x, Math.max(hand.y, bed.y + 1), 4);
+        held.growing = moss ? 0 : 0.01;
+        held.aside = moss ? 1 : 0;
+        if (moss) Object.assign(held, border(hand.x, hand.y));
+        hints.done(moss ? 'aside' : 'stone');
         held = null;
-        hints.done('stone');
         env.sound.thump(0.2);
       }
     } else if (hand.down && inBed(hand.x, hand.y, -20)) {
@@ -235,15 +270,28 @@ export default function garden(env) {
   function draw(ctx) {
     ctx.drawImage(raked, 0, 0, W, H);
     ctx.drawImage(grain, 0, 0, W, H);
-    for (const s of stones) {
-      const up = s.lift * 12;
-      ctx.fillStyle = `rgba(72,54,44,${0.38 - s.lift * 0.12})`;
-      ctx.beginPath();
-      ctx.ellipse(s.x + 6 + up * 0.8, s.y + 8 + up, s.r * 1.08, s.r * 0.88, 0, 0, 7);
-      ctx.fill();
-      ctx.drawImage(s.picture, s.x - s.size / 2, s.y - s.size / 2 - up * 0.5, s.size, s.size);
-    }
+    for (const s of stones) if (!(s.aside > 0.02) && s !== held) drawStone(ctx, s);
     ctx.drawImage(frame, 0, 0, W, H);
+    for (const s of stones) if (s.aside > 0.02 || s === held) drawStone(ctx, s);
+    drawPetals(ctx);
+    if (hand.down && !held && last) rake(ctx);
+  }
+
+  function drawStone(ctx, s) {
+    const up = s.lift * 12;
+    const k = shrink(s);
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.scale(k, k);
+    ctx.fillStyle = `rgba(72,54,44,${0.38 - s.lift * 0.12})`;
+    ctx.beginPath();
+    ctx.ellipse(6 + up * 0.8, 8 + up, s.r * 1.08, s.r * 0.88, 0, 0, 7);
+    ctx.fill();
+    ctx.drawImage(s.picture, -s.size / 2, -s.size / 2 - up * 0.5, s.size, s.size);
+    ctx.restore();
+  }
+
+  function drawPetals(ctx) {
     for (const p of petals) {
       ctx.save();
       ctx.translate(p.x + 2 + p.h * 9, p.y + 2 + p.h * 9);
@@ -258,7 +306,6 @@ export default function garden(env) {
       petal(ctx, p.s);
       ctx.restore();
     }
-    if (hand.down && !held && last) rake(ctx);
   }
 
   function petal(ctx, s) {
