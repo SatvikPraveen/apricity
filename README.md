@@ -2,6 +2,8 @@
 
 *Apricity (n., rare): the warmth of the sun on a cold winter day.*
 
+![A snowman in a top hat and scarf on a snowy cliff at sunset](docs/snowman.jpg)
+
 Nine quiet places to play with a cursor. There is no score, no timer and no way to lose.
 Choose a place from the drop-down and move.
 
@@ -16,6 +18,8 @@ Choose a place from the drop-down and move.
 | Misty window | Draw on fogged glass |
 | Dandelion field | Blow seeds and see where they grow |
 | Pottery wheel | Shape spinning clay |
+
+![All nine places in a grid, in the order of the table above](docs/places.jpg)
 
 ## Run it on your own computer
 
