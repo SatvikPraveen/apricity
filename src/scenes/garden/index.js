@@ -7,6 +7,9 @@ const GAP = 10;
 const DETAIL = 1.5; // pixels of raked sand per world unit
 const SAND = '#e3d5bd';
 
+/** Each step keeps a picture of the sand, so fewer of them fit in memory. */
+export const UNDO_STEPS = 8;
+
 export default function garden(env) {
   const hand = new Hand();
   const hints = new Hints({
@@ -21,6 +24,7 @@ export default function garden(env) {
   let last = null;
   let angle = 0;
   let clock = 0;
+  let commit = null; // makes the current press an undo step
 
   function resize(view) {
     const old = raked && { raked, W, H };
@@ -151,6 +155,7 @@ export default function garden(env) {
     clock += dt;
     if (hand.pressed) {
       const { x, y } = hand.pressed;
+      commit = env.prepare();
       held = stoneAt(x, y) ?? null;
       if (held) {
         held.growing = 0;
@@ -165,6 +170,7 @@ export default function garden(env) {
     }
     let raking = 0;
     if (held) {
+      if (hand.speed > 25) commit?.();
       const m = held.r * 0.9;
       held.x += (clamp(hand.x + held.ox, bed.x + m, bed.x + bed.w - m) - held.x) * ease(15, dt);
       held.y += (clamp(hand.y + held.oy, bed.y + m, bed.y + bed.h - m) - held.y) * ease(15, dt);
@@ -180,6 +186,7 @@ export default function garden(env) {
       const dy = hand.y - last.y;
       const d = Math.hypot(dx, dy);
       if (d > 2.5) {
+        commit?.();
         const want = Math.atan2(dy, dx);
         // The rake turns with the hand, but not instantly, so curves are round.
         const turn = Math.atan2(Math.sin(want - angle), Math.cos(want - angle));
@@ -289,11 +296,27 @@ export default function garden(env) {
     ctx.restore();
   }
 
+  function capture() {
+    const picture = canvas(raked.width, raked.height);
+    picture.getContext('2d').drawImage(raked, 0, 0);
+    return { W, H, picture, stones: stones.map((s) => ({ ...s, growing: s.growing > 0 ? 5 : 0 })), growing: stones.map((s) => s.growing) };
+  }
+
+  function restore(state) {
+    held = last = commit = null;
+    stones = state.stones.map((s) => ({ ...s, x: (s.x * W) / state.W, y: (s.y * H) / state.H }));
+    sand.drawImage(state.picture, 0, 0, W, H);
+    // Rings that were still being drawn are finished at once.
+    stones.forEach((s, i) => {
+      if (state.growing[i] > 0 && state.growing[i] < 5) for (let n = 1; n <= 5; n++) ring(s, n);
+    });
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 420, volume: 0.045, wander: 0.025 },
     hint: () => hints.next(),
     cursor: () => (held ? 'grabbing' : hand.down && last ? 'none' : stoneAt(hand.x, hand.y) ? 'grab' : 'default'),
-    state: () => ({ stones, petals, bed }),
+    state: () => ({ stones, petals, bed, sand: raked }),
   };
 }
