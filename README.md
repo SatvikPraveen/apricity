@@ -21,6 +21,26 @@ Choose a place from the drop-down and move.
 
 ![All nine places in a grid, in the order of the table above](docs/places.jpg)
 
+## Undo, and letting go
+
+**Undo** (Cmd+Z or Ctrl+Z) takes back the last thing you did, and Shift with the same keys brings it
+back. "Start fresh" can be undone too. The weather is left alone: rain, waves and falling leaves carry on.
+There are up to 20 steps, or 8 in the zen garden and at the misty window.
+
+Each place also has its own way to let something go:
+
+| Place | How |
+|---|---|
+| Snow mountain | Roll a ball off the cliff, or double-click it to crumble it. Drag clothes back to the sled |
+| Rain and paper boats | Hold a boat under the water until it fills and sinks |
+| Beach | Double-click a tower to crumble it. Drag things back to the towel |
+| Autumn leaves | Sweep them off either side |
+| Lantern lake | Lift a lantern into the sky, or hold it still to dip it under |
+| Zen garden | Double-click the sand to smooth a patch. Carry a stone onto the moss |
+| Misty window | Hold still to breathe the mist back |
+| Dandelion field | Press a stem and pull up to pick the flower |
+| Pottery wheel | Drag a pot off the shelf. Click one to bring it back to the wheel |
+
 ## Run it on your own computer
 
 ```
@@ -48,8 +68,12 @@ Plain JavaScript modules and Canvas 2D, with no dependencies and no build step.
 - `tests/`: run with `npm test`.
 
 To add a place, make a folder with an `index.js` that exports a function returning
-`{ resize, update, draw, ambience, hint, cursor }`, then list it in `src/scenes/index.js`.
+`{ resize, update, draw, capture, restore, ambience, hint, cursor }`, then list it in `src/scenes/index.js`.
 
 ## Licence
 
 Apricity is released under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
+
+---
+
+If this was useful, a star helps others find it.
