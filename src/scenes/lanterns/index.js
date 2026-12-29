@@ -13,6 +13,7 @@ export default function lanterns(env) {
     water: 'Click the water to light a lantern',
     guide: 'Move the cursor to guide them',
     sky: 'Lift one from the water, or click the sky',
+    dip: 'Hold a floating lantern still to dip it under',
   });
   let W, H, shore, backdrop, glow;
   let list = [];
@@ -21,6 +22,8 @@ export default function lanterns(env) {
   let held = null;
   let clock = 0;
   let made = 0;
+  let still = 0; // how long the hand has rested
+  let lit = false; // this press lit the lantern it holds
   let commit = null; // makes the current press an undo step
   const sweep = new Sweep(() => env.mark('sweep'));
 
@@ -98,6 +101,8 @@ export default function lanterns(env) {
     if (hand.pressed) {
       const { x, y } = hand.pressed;
       held = [...list].reverse().find((l) => Math.hypot(l.x - x, l.y - 14 * l.size - y) < 27 * l.size + 6) ?? null;
+      still = 0;
+      lit = !held;
       if (held) commit = env.prepare(held.id);
       else {
         env.mark(made + 1); // it is not here yet, so undoing takes it away
@@ -111,6 +116,10 @@ export default function lanterns(env) {
     sweep.update(dt);
     if (held) {
       if (hand.speed > 25) commit?.();
+      still = hand.speed < 20 ? still + dt : 0;
+      const dipping = !held.sky && held.y > shore + 8 && !lit && still > 0.45;
+      held.dip = clamp((held.dip ?? 0) + (dipping ? dt / 1.2 : -dt * 2), 0, 1);
+      if (dipping && Math.random() < dt * 3) ring(held.x, held.y, held.size * 0.5);
       held.vx = clamp((hand.x - held.x) * 11, -500, 500);
       held.vy = clamp((hand.y + 12 * held.size - held.y) * 11, -500, 500);
       if (hand.released || !hand.down) {
@@ -119,6 +128,14 @@ export default function lanterns(env) {
         held.sky = up;
         if (!up) ring(held.x, held.y, 1);
         held = null;
+      } else if (held.dip >= 1) {
+        commit?.();
+        const { id, x, y, size } = held;
+        list = list.filter((l) => l.id !== id);
+        held = null;
+        for (const k of [1, 0.6, 0.3]) ring(x, y, size * k);
+        env.sound.thump(0.1);
+        hints.done('dip');
       }
     }
 
@@ -126,6 +143,7 @@ export default function lanterns(env) {
     let guided = false;
     for (const l of list) {
       l.lit = Math.min(1, l.lit + dt * 0.9);
+      if (l !== held && l.dip) l.dip = Math.max(0, l.dip - dt * 2);
       if (l !== held) {
         const push = hand.near(l.x, l.y - 14 * l.size, 150) * (hand.speed > 25 ? 1 : 0);
         // Mostly sideways movement is meant to guide; passing by is not.
@@ -171,16 +189,25 @@ export default function lanterns(env) {
 
   function lantern(ctx, l) {
     const flicker = env.calm ? 1 : 0.93 + 0.07 * Math.sin(clock * 7 + l.phase * 9) * Math.sin(clock * 3.1 + l.phase);
-    const on = l.lit * flicker;
+    const dip = l.dip ?? 0;
+    const on = l.lit * flicker * (1 - dip);
+    // The glow is light on the air, so the waterline does not cut it.
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = on * 0.8;
+    ctx.drawImage(glow, l.x - 88 * l.size, l.y + (dip * 34 - 104) * l.size, 176 * l.size, 176 * l.size);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     ctx.save();
+    if (dip > 0) {
+      // The waterline stays where it is while the lantern goes down behind it.
+      ctx.beginPath();
+      ctx.rect(l.x - 200, l.y - 400, 400, 400 + 5 * l.size);
+      ctx.clip();
+      ctx.translate(0, dip * 34 * l.size);
+    }
     ctx.translate(l.x, l.y + (l.sky || env.calm ? 0 : Math.sin(clock * 1.3 + l.phase) * 1.3));
     ctx.scale(l.size, l.size);
     ctx.rotate(clamp(l.vx * 0.0012, -0.3, 0.3));
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.globalAlpha = on * 0.8;
-    ctx.drawImage(glow, -88, -104, 176, 176);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
     const paper = ctx.createLinearGradient(0, -34, 0, 2);
     paper.addColorStop(0, l.hue < 0.5 ? '#c9583a' : '#c67438');
     paper.addColorStop(1, on > 0.5 ? '#ffe0a0' : '#dba467');
@@ -217,7 +244,7 @@ export default function lanterns(env) {
   function reflection(ctx, l) {
     const y = l.sky ? shore + (shore - l.y) * 0.8 : l.y;
     if (y > H + 40) return;
-    const strength = l.lit * (l.sky ? 0.32 : 0.62);
+    const strength = l.lit * (1 - (l.dip ?? 0)) * (l.sky ? 0.32 : 0.62);
     const long = (l.sky ? 30 : 62) * l.size;
     ctx.fillStyle = '#ffb060';
     for (let i = 0; i < 9; i++) {
@@ -270,7 +297,7 @@ export default function lanterns(env) {
       if (!l) continue;
       l.x *= W / state.W;
       l.y *= H / state.H;
-      l.vx = l.vy = 0;
+      l.vx = l.vy = l.dip = 0;
     }
     if (key === 'all') {
       ({ list, stars } = kept);
