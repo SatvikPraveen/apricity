@@ -14,12 +14,14 @@ export default function dandelions(env) {
     blow: 'Sweep the cursor past a dandelion to blow its seeds away',
     guide: 'Keep moving to carry the seeds on the wind',
     grow: 'Wait and watch: new flowers grow where they land',
+    pick: 'Press a stem and pull up to pick the flower',
   });
   let W, H, backdrop, soil, blades;
   let flowers = [];
   let seeds = [];
   let clock = 0;
   let sprouted = 0;
+  let pull = null; // { f, x, y, commit }: the stem in the hand
   const sweep = new Sweep(() => env.mark());
 
   const groundAt = (x) => soil[clamp(Math.round(x), 0, soil.length - 1)];
@@ -84,10 +86,41 @@ export default function dandelions(env) {
     return f.spokes;
   }
 
+  function stemAt(x, y) {
+    return flowers.find((f) => {
+      const top = head(f);
+      const t = (groundAt(f.x) + 4 - y) / top.up;
+      if (f.picked || top.up < 40 || t < 0 || t > 0.82) return false;
+      return Math.abs(f.x + (top.x - f.x) * t ** 1.6 - x) < 13;
+    });
+  }
+
+  function tug(dt) {
+    const { f, x, y } = pull;
+    if (!f.picked) {
+      const up = Math.max(0, y - hand.y);
+      // It gives a little, then comes free.
+      f.oy = -Math.min(14, up * 0.3);
+      if (up > 48) {
+        pull.commit();
+        f.picked = true;
+        env.sound.thump(0.08);
+        hints.done('pick');
+      }
+    } else {
+      f.ox = (f.ox ?? 0) + (hand.x - x - (f.ox ?? 0)) * ease(16, dt);
+      f.oy += (hand.y - y - f.oy) * ease(16, dt);
+    }
+    if (hand.released || !hand.down) {
+      if (f.picked) f.fade = 1;
+      pull = null;
+    }
+  }
+
   /** Top of the stem, following its curve. */
   function head(f) {
     const up = f.height * smoothstep(0, 0.6, f.age) * (1 - 0.35 * smoothstep(0, 1, f.gone));
-    return { x: f.x + (f.lean + f.bend) * (up / f.height), y: groundAt(f.x) + 4 - up + Math.abs(f.bend) * 0.16, up };
+    return { x: f.x + (f.lean + f.bend) * (up / f.height), y: groundAt(f.x) + 4 - up + Math.abs(f.bend) * 0.16, up }; // before any picking
   }
 
   function update(dt, pointer) {
@@ -96,11 +129,23 @@ export default function dandelions(env) {
     let loosened = 0;
     sweep.update(dt);
     const blowing = (hand.down ? 1.5 : 1) * clamp((hand.speed - 90) / 700, 0, 1.6);
-    if (hand.pressed) hand.puff = 0.35;
+    if (hand.pressed) {
+      const f = stemAt(hand.pressed.x, hand.pressed.y);
+      if (f) pull = { f, x: hand.pressed.x, y: hand.pressed.y, commit: env.prepare() };
+      else hand.puff = 0.35;
+    }
+    if (pull) tug(dt);
     hand.puff = Math.max(0, (hand.puff ?? 0) - dt);
 
     for (const f of flowers) {
       if (f.age < 1) f.age = Math.min(1, f.age + dt / GROW);
+      if (!f.picked && f !== pull?.f && f.oy) f.oy *= Math.exp(-14 * dt);
+      if (f.fade !== undefined) {
+        // Let go: it drifts down and fades.
+        f.fade -= dt / 1.5;
+        f.oy += 70 * dt;
+      }
+      if (f.picked || f === pull?.f) continue;
       const top = head(f);
       const near = hand.near(top.x, top.y, 130);
       const breeze = Math.sin(clock * 0.8 + f.x / 130) * 5 + Math.sin(clock * 1.9 + f.phase) * 2;
@@ -156,7 +201,7 @@ export default function dandelions(env) {
     });
     if (carried > 5) hints.done('guide');
     if (seeds.length > 700) seeds.splice(0, seeds.length - 700);
-    flowers = flowers.filter((f) => f.gone < 1);
+    flowers = flowers.filter((f) => f.gone < 1 && !(f.fade <= 0));
     // The field never stays empty.
     if (flowers.length < 5 && Math.random() < dt * 0.4) plant(40 + Math.random() * (W - 80));
 
@@ -185,14 +230,16 @@ export default function dandelions(env) {
     if (up < 1) return;
     const fade = 1 - smoothstep(0.55, 1, f.gone);
     const base = groundAt(f.x) + 6;
-    ctx.globalAlpha = fade;
+    ctx.save();
+    ctx.translate(f.ox ?? 0, f.oy ?? 0);
+    ctx.globalAlpha = fade * clamp(f.fade ?? 1, 0, 1);
     ctx.strokeStyle = f.gone > 0 ? '#8c8354' : '#6d8450';
     ctx.lineWidth = 3.6;
     ctx.beginPath();
     ctx.moveTo(f.x, base);
     ctx.quadraticCurveTo(f.x + (x - f.x) * 0.15, base - up * 0.6, x, y);
     ctx.stroke();
-    if (f.age > 0.12) {
+    if (f.age > 0.12 && !f.picked) {
       const g = smoothstep(0.12, 0.45, f.age);
       ctx.fillStyle = '#5a7a4b';
       for (const side of [-1, 1]) {
@@ -240,7 +287,7 @@ export default function dandelions(env) {
       ctx.arc(x, y, 5, 0, 7);
       ctx.fill();
     }
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   function draw(ctx) {
@@ -288,12 +335,14 @@ export default function dandelions(env) {
       s.y *= H / kept.H;
     }
     hand.puff = 0;
+    pull = null;
   }
 
   return {
     resize, update, draw, capture, restore,
     ambience: { frequency: 520, volume: 0.06, wander: 0.04 },
     hint: () => hints.next(),
+    cursor: () => (pull ? 'grabbing' : stemAt(hand.x, hand.y) ? 'grab' : 'default'),
     state: () => ({ flowers, seeds, head, age: (s) => flowers.forEach((f) => { f.age = Math.min(1, f.age + s / GROW); }) }),
   };
 }
