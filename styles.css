@@ -69,9 +69,13 @@ select:hover, button:not(:disabled):hover { background-color: rgb(24 28 46 / 0.8
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 @media (max-width: 640px) {
-  header { padding-inline: 14px; }
+  /* Two rows: name, place and Undo, then the other buttons. */
+  header { padding-inline: 14px; gap: 4px 7px; }
+  header::before { content: ''; flex-basis: 100%; order: 3; }
   h1 { font-size: 23px; }
-  .places { margin-left: auto; }
-  nav { width: 100%; margin: 0; gap: 6px; }
-  button { flex: 1 1 auto; padding: 0 5px; font-size: 13px; }
+  nav { display: contents; }
+  nav button { pointer-events: auto; flex: 1 1 auto; order: 4; padding: 0 3px; white-space: nowrap; font-size: 13px; }
+  .places { margin-left: auto; order: 1; }
+  select { font-size: 14px; padding: 0 30px 0 11px; background-position: right 11px center; }
+  #undo { flex: none; order: 2; padding: 0 12px; }
 }
