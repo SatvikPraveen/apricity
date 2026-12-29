@@ -31,6 +31,7 @@ export default function pottery(env) {
   let clock = 0;
   let moving = null; // a finished pot on its way to the shelf
   let worked = 0;
+  let commit = null; // makes the current press an undo step
 
   const rgb = (c, k = 1) => `rgb(${c.map((v) => Math.round(clamp(v * k, 0, 255))).join(',')})`;
 
@@ -141,6 +142,7 @@ export default function pottery(env) {
     const row = ((wheel - hand.y) / h) * (ROWS - 1);
     let touch = 0;
     if (mode === 'clay' && row > -6 && row < ROWS + 8) {
+      commit?.();
       const want = clamp((hand.x - cx) * side, SMALLEST, WIDEST);
       const at = clamp(row, 0, ROWS - 1);
       const change = want - profile[Math.round(at)];
@@ -157,6 +159,7 @@ export default function pottery(env) {
       worked += Math.abs(change) * t;
       if (worked > 45) hints.done('shape');
     } else if (mode === 'glaze' && row > -2 && row < ROWS + 2 && Math.abs(hand.x - cx) < WIDEST + 20) {
+      commit?.();
       const { colour } = GLAZES[glaze];
       for (let i = 0; i < ROWS; i++) {
         const k = Math.exp(-(((i - row) / 3.1) ** 2)) * ease(11, dt);
@@ -195,6 +198,7 @@ export default function pottery(env) {
     }
     const s = shelves();
     if (x > s.x - 10 && x < s.x + s.wide + 10 && y > shelfY - 120 && y < shelfY + 45) {
+      env.mark();
       if (kept.length >= s.slots) kept.shift();
       moving = { profile, colours, height: height(), t: 0 };
       lump();
@@ -204,6 +208,7 @@ export default function pottery(env) {
     }
     side = x < cx ? -1 : 1;
     mode = glaze ? 'glaze' : 'clay';
+    commit = env.prepare();
   }
 
   function outline(ctx, p, h) {
@@ -369,8 +374,16 @@ export default function pottery(env) {
     ctx.restore();
   }
 
+  const capture = () => structuredClone({ profile, colours, volume, worked, kept: moving ? [...kept, moving] : kept });
+
+  function restore(state) {
+    ({ profile, colours, volume, worked, kept } = structuredClone(state));
+    moving = null;
+    mode = null;
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 170, volume: 0.13, wander: 0.02 },
     hint: () => hints.next(),
     cursor: () => (mode === 'glaze' ? 'none' : mode === 'clay' ? 'grabbing' : 'default'),
