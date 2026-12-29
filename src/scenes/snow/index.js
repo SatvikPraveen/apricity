@@ -13,6 +13,7 @@ const HINTS = {
   stack: 'Let go above a bigger ball to stack them',
   dress: 'Drag something from the sled',
   cliff: 'Or roll it all off the edge',
+  crumble: 'Double-click a ball to crumble it back into snow',
 };
 
 export default function snow(env) {
@@ -172,21 +173,48 @@ export default function snow(env) {
     return SLED.slots.findIndex((_, i) => Math.abs(slotX(i) - x) < 17.5);
   }
 
-  function press({ x, y }) {
+  /** Back into the snow it came from. Whatever it held up or wore comes down. */
+  function crumble(ball) {
+    env.mark();
+    for (const t of trinkets) if (t.ball === ball) Object.assign(t, pose(t), { ball: null, vy: 0 });
+    for (const t of trinkets) if (!t.ball) t.size = Math.min(t.size, 46);
+    if (ball.x < edge) ground.heap(Math.min(ball.x, edge - 40), ball.r * ball.r * 0.9, ball.r * 1.5 + 10);
+    for (let i = 0; i < 16 + ball.r / 2; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random()) * ball.r;
+      puffs.add(ball.x + Math.cos(a) * d, ball.y + Math.sin(a) * d, Math.cos(a) * 50, Math.sin(a) * 35 - 30, 2 + Math.random() * 5, 0.9, { growth: 6, alpha: 0.7 });
+    }
+    balls.remove(ball);
+    sound.thump(0.25);
+    done.add('crumble');
+  }
+
+  const overSled = (x, y) => x < SLED.from + SLED.length + 14 && Math.abs(y - sledY() + 30) < 48;
+
+  function press({ x, y, double }) {
+    if (double && slotAt(x, y) < 0) {
+      const ball = !trinketAt(x, y) && balls.at(x, y);
+      if (ball) {
+        crumble(ball);
+        return;
+      }
+    }
     const commit = env.prepare();
     const slot = slotAt(x, y);
     let t = trinketAt(x, y);
-    if (!t && slot >= 0) {
+    const fromSled = !t && slot >= 0;
+    if (fromSled) {
       const kind = SLED.slots[slot];
       t = { kind, x, y, angle: ON_SLED[kind].angle, size: ON_SLED[kind].size, vy: 0, ball: null };
       trinkets.push(t);
       if (trinkets.length > 60) trinkets.splice(trinkets.findIndex((o) => !o.ball), 1);
     }
     if (t) {
+      const worn = !fromSled;
       Object.assign(t, pose(t), { ball: null, vy: 0 });
       trinkets.splice(trinkets.indexOf(t), 1);
       trinkets.push(t);
-      held = { trinket: t, commit, x, y };
+      held = { trinket: t, commit, x, y, worn };
       return;
     }
     const ball = balls.at(x, y);
@@ -201,7 +229,12 @@ export default function snow(env) {
       balls.release(held.ball);
     }
     const t = held.trinket;
-    if (t) {
+    if (t && overSled(t.x, t.y)) {
+      // Put back. If it only just came from here, nothing has happened.
+      trinkets.splice(trinkets.indexOf(t), 1);
+      if (held.worn) held.commit();
+      sound.thump(0.04);
+    } else if (t) {
       held.commit();
       const ball = balls.at(t.x, t.y) ?? balls.list.find((b) => Math.hypot(b.x - t.x, b.y - t.y) < b.r * 1.45);
       if (ball && ball.r > 9) {
@@ -221,7 +254,7 @@ export default function snow(env) {
     for (const p of pointer.takePresses()) press(p);
     sweep.update(dt);
     // Only a press that moves something counts as a step.
-    if (held && Math.hypot(pointer.x - held.x, pointer.y - held.y) > 4) held.commit();
+    if (held?.ball && Math.hypot(pointer.x - held.x, pointer.y - held.y) > 4) held.commit();
     if (held && !pointer.down) letGo();
     if (pointer.jumped) last = { x: pointer.x, y: pointer.y };
     pointer.jumped = false;
