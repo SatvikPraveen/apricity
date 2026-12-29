@@ -27,6 +27,7 @@ export default function beach(env) {
   let clock = 0;
   let wet;
   let shore = 0;
+  let commit = null; // makes the current press an undo step
 
   const CYCLE = 26;
   const seaLevel = () => {
@@ -102,6 +103,7 @@ export default function beach(env) {
     wave = (wave + dt) % CYCLE;
     if (hand.pressed) {
       const { x, y } = hand.pressed;
+      commit = env.prepare();
       const s = slotAt(x, y);
       held = s >= 0 ? null : thingAt(x, y);
       if (s >= 0) {
@@ -112,10 +114,12 @@ export default function beach(env) {
       if (held) held.on = null;
     }
     if (held) {
+      if (hand.speed > 25) commit?.();
       const h = SIZE[held.kind][1];
       held.x += (clamp(hand.x, 20, W - 20) - held.x) * ease(26, dt);
       held.y += (hand.y + h / 2 - held.y) * ease(26, dt);
       if (hand.released || !hand.down) {
+        commit?.();
         held.vy = 0;
         held.fresh = isSand(held.kind);
         hints.done(isSand(held.kind) ? 'mould' : 'dress');
@@ -137,6 +141,7 @@ export default function beach(env) {
 
   function dig(dt) {
     const reach = 19;
+    if (hand.y + reach * 0.6 > ground.surface(hand.x)) commit?.();
     const from = Math.max(0, Math.ceil((hand.x - reach) / ground.step));
     const to = Math.min(ground.count - 1, Math.floor((hand.x + reach) / ground.step));
     let taken = 0;
@@ -401,8 +406,23 @@ export default function beach(env) {
     });
   }
 
+  function capture() {
+    // Cloned together, so a flag still knows which tower it stands on.
+    return structuredClone({ W, H, things, carried, depth: ground.depth });
+  }
+
+  function restore(state) {
+    const now = { width: W, height: H };
+    const kept = structuredClone(state);
+    ({ W, H, things, carried } = kept);
+    held = null;
+    commit = null;
+    if (W !== now.width || H !== now.height) resize(now);
+    else ground.depth.set(kept.depth);
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 480, volume: 0.12, wander: 0.085 },
     hint: () => hints.next(),
     cursor: () => (held || (hand.down && carried) ? 'grabbing' : slotAt(hand.x, hand.y) >= 0 || thingAt(hand.x, hand.y) ? 'grab' : 'default'),
