@@ -1,5 +1,6 @@
 import { canvas, stipple } from '../../engine/grain.js';
 import { Hand, Hints } from '../../engine/hand.js';
+import { Sweep } from '../../engine/history.js';
 import { clamp, ease, lerp, seeded, smoothstep } from '../../engine/maths.js';
 import { Puffs } from '../../engine/particles.js';
 import { disc, sheet, sky } from '../../engine/scenery.js';
@@ -24,6 +25,8 @@ export default function rain(env) {
   let full = 0.45;
   let folded = 0;
   let clock = 0;
+  let commit = null; // makes the current press an undo step
+  const sweep = new Sweep(() => env.mark('sweep'));
 
   const level = () => H * lerp(0.86, 0.68, full);
   const surface = (x) => level() - water.at(water.height, x);
@@ -107,9 +110,10 @@ export default function rain(env) {
     ctx.drawImage(stipple(w, h, [20, 27, 42], (x, y) => (y > foot - 16 ? 0.16 : 0)), 0, 0);
   }
 
-  function add(x, y) {
+  function add(x, y, byHand = false) {
     if (boats.length >= MOST) boats.find((b) => !b.leaving).leaving = 1;
-    const boat = { x, y, vx: 0, vy: 0, tilt: 0, age: 0, size: 25 + Math.random() * 9, paper: PAPERS[folded++ % PAPERS.length], afloat: false };
+    const boat = { id: ++folded, x, y, vx: 0, vy: 0, tilt: 0, age: 0, size: 25 + Math.random() * 9, paper: PAPERS[folded % PAPERS.length], afloat: false };
+    if (byHand) env.mark(boat.id); // it is not here yet, so undoing takes it away
     boats.push(boat);
     return boat;
   }
@@ -122,17 +126,24 @@ export default function rain(env) {
     if (hand.pressed) {
       const { x, y } = hand.pressed;
       held = boats.find((b) => !b.leaving && Math.hypot(b.x - x, b.y - b.size * 0.4 - y) < b.size * 1.2);
-      if (!held) {
-        held = add(clamp(x, 40, W - 40), Math.min(y, surface(x) - 30));
+      if (held) commit = env.prepare(held.id);
+      else {
+        held = add(clamp(x, 40, W - 40), Math.min(y, surface(x) - 30), true);
+        commit = null;
         hints.done('fold');
         env.sound.thump(0.03);
       }
     }
+    sweep.update(dt);
+    if (held && Math.abs(hand.x - held.x) + Math.abs(hand.vy) > 30) commit?.();
     if (held && (hand.released || !hand.down)) held = null;
 
     const s = surface(hand.x);
     const depth = hand.y - s;
     const over = hand.present && !held;
+    // Mostly sideways movement near a boat is meant for it; passing by is not.
+    const meant = over && depth > -190 && Math.abs(hand.vx) > 180 && Math.abs(hand.vx) > 2 * Math.abs(hand.vy);
+    if (meant && boats.some((b) => b.afloat && Math.abs(b.x - hand.x) < 190)) sweep.touch();
     if (over && depth > -14) {
       // Pushing water: it piles up in front of the hand and drops behind.
       const soft = 1 / (1 + Math.max(0, depth) / 120);
@@ -301,8 +312,33 @@ export default function rain(env) {
     drops.draw(ctx, '#e4eef2');
   }
 
+  /** One boat by its number, where every boat is ('sweep'), or everything ('all'). */
+  function capture(key) {
+    if (key === 'all' || key === 'sweep') return { W, boats: structuredClone(boats) };
+    return { W, boat: structuredClone(boats.find((b) => b.id === key && !b.leaving) ?? null) };
+  }
+
+  function restore(state, key) {
+    const k = W / state.W;
+    const kept = structuredClone(state);
+    for (const b of [...(kept.boats ?? []), kept.boat]) if (b) b.x *= k;
+    if (key === 'all') {
+      boats = kept.boats;
+      folded = Math.max(folded, ...boats.map((b) => b.id)); // numbers stay unique
+    } else if (key === 'sweep') {
+      const was = new Map(kept.boats.map((b) => [b.id, b]));
+      boats = boats.map((b) => (b.leaving ? b : was.get(b.id) ?? b));
+    } else {
+      boats = boats.filter((b) => b.id !== key);
+      if (kept.boat) boats.push(kept.boat);
+    }
+    for (const b of boats) b.vx = b.vy = 0;
+    water.current.fill(0); // or it would carry them straight off again
+    held = null;
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 2600, volume: 0.09, wander: 0.015 },
     hint: () => hints.next(),
     cursor: () => (held ? 'grabbing' : boats.some((b) => Math.hypot(b.x - hand.x, b.y - 10 - hand.y) < b.size) ? 'grab' : 'default'),
