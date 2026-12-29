@@ -5,6 +5,9 @@ import { sheet, sky } from '../../engine/scenery.js';
 
 const RETURN = 0.55; // seconds between thin new layers of fog
 
+/** Each step keeps a picture of the glass, so fewer of them fit in memory. */
+export const UNDO_STEPS = 8;
+
 export default function misty(env) {
   const hand = new Hand();
   const hints = new Hints({
@@ -196,6 +199,7 @@ export default function misty(env) {
     if (hand.down) {
       if (hand.pressed || !last) {
         last = { x: hand.x, y: hand.y, far: 0 };
+        env.mark();
         width = 13;
         still = 0;
       }
@@ -286,8 +290,25 @@ export default function misty(env) {
     ctx.globalAlpha = 1;
   }
 
+  function capture() {
+    const picture = canvas(glass.width, glass.height);
+    picture.getContext('2d').drawImage(glass, 0, 0);
+    return { W, H, picture, drips: structuredClone(drips) };
+  }
+
+  function restore(state) {
+    last = null;
+    fog.clearRect(0, 0, W, H);
+    fog.drawImage(state.picture, 0, 0, W, H);
+    drips = structuredClone(state.drips);
+    for (const p of drips) {
+      p.x *= W / state.W;
+      p.y *= H / state.H;
+    }
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 1100, volume: 0.075, wander: 0.015 },
     hint: () => hints.next(),
     cursor: () => (hand.y > H - 74 ? 'default' : 'crosshair'),
