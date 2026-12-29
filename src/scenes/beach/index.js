@@ -17,6 +17,7 @@ export default function beach(env) {
     pour: 'Keep holding, lift it out, and let it pour',
     mould: 'Drag a sand mould from the towel',
     dress: 'Add a shell or a flag',
+    crumble: 'Double-click a tower to crumble it into sand',
   });
   const grains = new Puffs(500);
   let W, H, ground, backdrop, texture;
@@ -27,6 +28,9 @@ export default function beach(env) {
   let clock = 0;
   let wet;
   let shore = 0;
+  let fresh = false; // the held thing has only just left the towel
+  let moved = false; // the held thing has been carried
+  let gone = false; // this press crumbled something, so it should not dig as well
   let commit = null; // makes the current press an undo step
 
   const CYCLE = 26;
@@ -104,8 +108,12 @@ export default function beach(env) {
     if (hand.pressed) {
       const { x, y } = hand.pressed;
       commit = env.prepare();
+      gone = moved = false;
+      const old = hand.pressed.double && slotAt(x, y) < 0 && thingAt(x, y);
+      if (old && isSand(old.kind)) crumble(old);
       const s = slotAt(x, y);
-      held = s >= 0 ? null : thingAt(x, y);
+      held = s >= 0 || gone ? null : thingAt(x, y);
+      fresh = s >= 0;
       if (s >= 0) {
         held = { kind: BASKET.kinds[s], x, y, vy: 0, firm: 1, on: null };
         things.push(held);
@@ -114,18 +122,25 @@ export default function beach(env) {
       if (held) held.on = null;
     }
     if (held) {
-      if (hand.speed > 25) commit?.();
+      if (hand.speed > 25) moved = true;
+      if (moved && !fresh) commit?.();
       const h = SIZE[held.kind][1];
       held.x += (clamp(hand.x, 20, W - 20) - held.x) * ease(26, dt);
       held.y += (hand.y + h / 2 - held.y) * ease(26, dt);
       if (hand.released || !hand.down) {
-        commit?.();
-        held.vy = 0;
-        held.fresh = isSand(held.kind);
-        hints.done(isSand(held.kind) ? 'mould' : 'dress');
+        if (overTowel(hand.x, hand.y)) {
+          // Put back. If it only just came from here, nothing has happened.
+          if (!fresh) commit?.();
+          things = things.filter((o) => o !== held);
+        } else if (moved || fresh) {
+          commit?.();
+          held.vy = 0;
+          held.fresh = isSand(held.kind);
+          hints.done(isSand(held.kind) ? 'mould' : 'dress');
+        }
         held = null;
       }
-    } else if (hand.down) dig(dt);
+    } else if (hand.down && !gone) dig(dt);
     if (!hand.down && carried > 0) pour(Math.max(4000 * dt, carried * ease(10, dt)));
 
     const digging = hand.down && !held && hand.y > ground.surface(hand.x) - 10;
@@ -139,9 +154,23 @@ export default function beach(env) {
     things = things.filter((t) => t.firm > 0.12);
   }
 
+  function crumble(t) {
+    env.mark();
+    commit = null;
+    const [w, h] = SIZE[t.kind];
+    ground.heap(t.x, w * h * 0.7 * t.firm, w * 0.8);
+    for (let i = 0; i < 34; i++) grains.add(t.x + (Math.random() - 0.5) * w, t.y - Math.random() * h * t.firm, (Math.random() - 0.5) * 90, -Math.random() * 40, 1.2 + Math.random() * 1.6, 1, { alpha: 1 });
+    things = things.filter((o) => o !== t);
+    gone = true;
+    env.sound.thump(0.18);
+    hints.done('crumble');
+  }
+
+  const overTowel = (x, y) => x > BASKET.from - 10 && x < BASKET.from + BASKET.gap * BASKET.kinds.length + 26 && Math.abs(y - towel() + 22) < 40;
+
   function dig(dt) {
     const reach = 19;
-    if (hand.y + reach * 0.6 > ground.surface(hand.x)) commit?.();
+    if (hand.y + reach * 0.6 > ground.surface(hand.x) && hand.speed > 15) commit?.();
     const from = Math.max(0, Math.ceil((hand.x - reach) / ground.step));
     const to = Math.min(ground.count - 1, Math.floor((hand.x + reach) / ground.step));
     let taken = 0;
