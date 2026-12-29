@@ -1,5 +1,6 @@
 import { canvas, stipple } from '../../engine/grain.js';
 import { Hand, Hints } from '../../engine/hand.js';
+import { Sweep } from '../../engine/history.js';
 import { clamp, ease, lerp, noise1d, seeded, smoothstep } from '../../engine/maths.js';
 import { disc, ridge, sheet, sky } from '../../engine/scenery.js';
 
@@ -19,6 +20,7 @@ export default function dandelions(env) {
   let seeds = [];
   let clock = 0;
   let sprouted = 0;
+  const sweep = new Sweep(() => env.mark());
 
   const groundAt = (x) => soil[clamp(Math.round(x), 0, soil.length - 1)];
 
@@ -92,6 +94,7 @@ export default function dandelions(env) {
     hand.update(pointer, dt);
     clock += dt;
     let loosened = 0;
+    sweep.update(dt);
     const blowing = (hand.down ? 1.5 : 1) * clamp((hand.speed - 90) / 700, 0, 1.6);
     if (hand.pressed) hand.puff = 0.35;
     hand.puff = Math.max(0, (hand.puff ?? 0) - dt);
@@ -112,6 +115,7 @@ export default function dandelions(env) {
         if (!s.here) continue;
         const loose = power > 0.12 ? power * 5.5 * dt : 0.0009 * dt;
         if (Math.random() < loose) {
+          if (power > 0.12) sweep.touch();
           s.here = false;
           loosened++;
           const away = hand.puff ? Math.atan2(top.y - hand.y, top.x - hand.x) : 0;
@@ -273,8 +277,21 @@ export default function dandelions(env) {
     }
   }
 
+  const capture = () => structuredClone({ W, H, flowers, seeds });
+
+  function restore(state) {
+    const kept = structuredClone(state);
+    ({ flowers, seeds } = kept);
+    for (const f of flowers) f.x *= W / kept.W;
+    for (const s of seeds) {
+      s.x *= W / kept.W;
+      s.y *= H / kept.H;
+    }
+    hand.puff = 0;
+  }
+
   return {
-    resize, update, draw,
+    resize, update, draw, capture, restore,
     ambience: { frequency: 520, volume: 0.06, wander: 0.04 },
     hint: () => hints.next(),
     state: () => ({ flowers, seeds, head, age: (s) => flowers.forEach((f) => { f.age = Math.min(1, f.age + s / GROW); }) }),
