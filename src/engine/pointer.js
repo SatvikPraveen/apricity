@@ -12,6 +12,7 @@ export class Pointer {
     this.jumped = true; // true when the next position is not a movement
     this.presses = [];
     this.activeId = null;
+    let before = null; // the last press, to notice two in quick succession
 
     const move = (e) => {
       if (this.activeId !== null && e.pointerId !== this.activeId) return;
@@ -34,7 +35,10 @@ export class Pointer {
       move(e);
       this.activeId = e.pointerId;
       this.down = true;
-      this.presses.push({ x: this.x, y: this.y, touch: e.pointerType !== 'mouse' });
+      const [x, y, time, touch] = [this.x, this.y, e.timeStamp, e.pointerType !== 'mouse'];
+      const double = before !== null && time - before.time < 380 && Math.hypot(x - before.x, y - before.y) < (touch ? 34 : 14);
+      before = double ? null : { x, y, time };
+      this.presses.push({ x, y, touch, double });
       element.setPointerCapture(e.pointerId);
     });
     element.addEventListener('pointerup', release);
