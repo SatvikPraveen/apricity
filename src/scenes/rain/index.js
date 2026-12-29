@@ -16,11 +16,13 @@ export default function rain(env) {
     push: 'Move the cursor through the water to send ripples',
     fold: 'Click to fold a new boat',
     gust: 'Swipe just above the water for a gust of wind',
+    sink: 'Hold a boat under the water to let it go',
   });
   const drops = new Puffs(260);
   let W, H, water, backdrop, mirror, wet;
   let boats = [];
   let streaks = [];
+  let bubbles = [];
   let held = null;
   let full = 0.45;
   let folded = 0;
@@ -28,7 +30,7 @@ export default function rain(env) {
   let commit = null; // makes the current press an undo step
   const sweep = new Sweep(() => env.mark('sweep'));
 
-  const level = () => H * lerp(0.86, 0.68, full);
+  const level = () => H * lerp(0.87, 0.76, full);
   const surface = (x) => level() - water.at(water.height, x);
 
   function resize(view) {
@@ -111,7 +113,7 @@ export default function rain(env) {
   }
 
   function add(x, y, byHand = false) {
-    if (boats.length >= MOST) boats.find((b) => !b.leaving).leaving = 1;
+    if (boats.filter((b) => !b.leaving && !b.sunk).length >= MOST) boats.find((b) => !b.leaving && !b.sunk).leaving = 1;
     const boat = { id: ++folded, x, y, vx: 0, vy: 0, tilt: 0, age: 0, size: 25 + Math.random() * 9, paper: PAPERS[folded % PAPERS.length], afloat: false };
     if (byHand) env.mark(boat.id); // it is not here yet, so undoing takes it away
     boats.push(boat);
@@ -125,7 +127,7 @@ export default function rain(env) {
 
     if (hand.pressed) {
       const { x, y } = hand.pressed;
-      held = boats.find((b) => !b.leaving && Math.hypot(b.x - x, b.y - b.size * 0.4 - y) < b.size * 1.2);
+      held = boats.find((b) => !b.leaving && !b.sunk && Math.hypot(b.x - x, b.y - b.size * 0.4 - y) < b.size * 1.2);
       if (held) commit = env.prepare(held.id);
       else {
         held = add(clamp(x, 40, W - 40), Math.min(y, surface(x) - 30), true);
@@ -170,7 +172,14 @@ export default function rain(env) {
     drops.update(dt, 420);
 
     for (const b of boats) sail(b, dt, over && depth < -14 && depth > -190);
-    boats = boats.filter((b) => !(b.leaving > 2.5));
+    boats = boats.filter((b) => !(b.leaving > 2.5) && !(b.sunk > 5));
+    bubbles = bubbles.filter((u) => {
+      u.y -= (34 + u.r * 9) * dt;
+      u.x += Math.sin(u.y / 9 + u.phase) * 12 * dt;
+      if (u.y > surface(u.x)) return true;
+      water.bump(water.speed, u.x, 12, 14);
+      return false;
+    });
     for (const r of streaks) {
       r.y += (env.calm ? 300 : 820) * r.z * dt;
       r.x -= (env.calm ? 30 : 85) * r.z * dt;
@@ -181,15 +190,41 @@ export default function rain(env) {
     }
   }
 
+  /** A boat that has filled goes down slowly, letting out its air. */
+  function sink(b, dt) {
+    b.sunk += dt;
+    b.vx *= Math.exp(-1.5 * dt);
+    b.x += b.vx * dt + Math.sin(b.sunk * 2.4) * 9 * dt;
+    b.y += (22 + b.sunk * 14) * dt;
+    b.tilt += (0.45 * Math.sin(b.sunk * 1.7) - b.tilt) * ease(2, dt);
+    if (b.sunk < 2.6 && Math.random() < dt * 9) bubbles.push({ x: b.x + (Math.random() - 0.5) * b.size, y: b.y - 6, r: 1.2 + Math.random() * 2.6, phase: Math.random() * 7 });
+  }
+
   function sail(b, dt, windy) {
     b.age += dt;
+    if (b.sunk) {
+      sink(b, dt);
+      return;
+    }
     if (b.leaving) b.leaving += dt;
     if (b === held) {
       const t = ease(16, dt);
       b.vx = (hand.x - b.x) * 9;
       b.vy = 0;
       b.x += (hand.x - b.x) * t;
-      b.y += (Math.min(hand.y + b.size * 0.4, surface(b.x)) - b.y) * t;
+      const s = surface(b.x);
+      const deep = hand.y - s;
+      b.y += (Math.min(hand.y + b.size * 0.4, s + 46) - b.y) * t;
+      b.water = clamp((b.water ?? 0) + (deep > 14 ? dt / 1.1 : -dt), 0, 1);
+      if (deep > 14 && Math.random() < dt * 14) bubbles.push({ x: b.x + (Math.random() - 0.5) * b.size, y: b.y - 8, r: 1 + Math.random() * 2, phase: Math.random() * 7 });
+      if (b.water >= 1) {
+        commit?.();
+        b.sunk = 0.01;
+        held = null;
+        hints.done('sink');
+        env.sound.thump(0.2);
+        water.bump(water.speed, b.x, 60, -60);
+      }
       b.tilt += (clamp(hand.vx * 0.0006, -0.5, 0.5) - b.tilt) * ease(6, dt);
       b.afloat = false;
       return;
@@ -221,7 +256,7 @@ export default function rain(env) {
     }
     for (const o of boats) {
       const gap = o.x - b.x;
-      if (o === b || o === held || !o.afloat || !b.afloat || Math.abs(gap) > (b.size + o.size) * 0.85) continue;
+      if (o === b || o === held || o.sunk || !o.afloat || !b.afloat || Math.abs(gap) > (b.size + o.size) * 0.85) continue;
       const dir = Math.sign(gap) || 1;
       b.vx -= dir * 60 * dt;
       o.vx += dir * 60 * dt;
@@ -230,7 +265,7 @@ export default function rain(env) {
     b.tilt += (lean - b.tilt) * ease(7, dt);
   }
 
-  function drawBoat(ctx, b) {
+  function drawBoat(ctx, b, strength = 1) {
     const open = smoothstep(0, 0.55, b.age);
     const [light, dark] = b.paper;
     const poly = (colour, ...p) => {
@@ -240,7 +275,7 @@ export default function rain(env) {
       ctx.fill();
     };
     ctx.save();
-    ctx.globalAlpha = b.leaving ? clamp(2.2 - b.leaving, 0, 1) : 1;
+    ctx.globalAlpha = strength * (b.leaving ? clamp(2.2 - b.leaving, 0, 1) : b.sunk ? clamp((4.6 - b.sunk) / 2, 0, 1) : 1);
     ctx.translate(b.x, b.y + b.size * 0.16);
     ctx.rotate(b.tilt + (1 - open) * 0.8);
     ctx.scale(b.size, b.size * lerp(0.4, 1, open));
@@ -267,7 +302,8 @@ export default function rain(env) {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    for (const b of boats) drawBoat(ctx, b);
+    const under = (b) => b.sunk || (b === held && b.y > surface(b.x) + 6);
+    for (const b of boats) if (!under(b)) drawBoat(ctx, b);
 
     const y = level();
     ctx.save();
@@ -287,10 +323,12 @@ export default function rain(env) {
     }
     ctx.globalAlpha = 0.6;
     ctx.drawImage(wet, 0, y);
+    // Boats that are under, seen dimly through the water
+    for (const b of boats) if (under(b)) drawBoat(ctx, b, 0.55);
     // Boats reflected, softly
     ctx.globalAlpha = 1;
     for (const b of boats) {
-      if (!b.afloat || b.leaving) continue;
+      if (!b.afloat || b.leaving || under(b)) continue;
       ctx.save();
       ctx.translate(0, surface(b.x) * 2 + 3);
       ctx.scale(1, -1);
@@ -304,6 +342,13 @@ export default function rain(env) {
       ctx.restore();
     }
     ctx.restore();
+    ctx.strokeStyle = 'rgba(224,236,240,.75)';
+    ctx.lineWidth = 1.1;
+    for (const u of bubbles) {
+      ctx.beginPath();
+      ctx.arc(u.x, u.y, u.r, 0, 7);
+      ctx.stroke();
+    }
     ctx.strokeStyle = 'rgba(224,236,240,.6)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -314,8 +359,9 @@ export default function rain(env) {
 
   /** One boat by its number, where every boat is ('sweep'), or everything ('all'). */
   function capture(key) {
-    if (key === 'all' || key === 'sweep') return { W, boats: structuredClone(boats) };
-    return { W, boat: structuredClone(boats.find((b) => b.id === key && !b.leaving) ?? null) };
+    const here = boats.filter((b) => !b.leaving && !b.sunk);
+    if (key === 'all' || key === 'sweep') return { W, boats: structuredClone(here) };
+    return { W, boat: structuredClone(here.find((b) => b.id === key) ?? null) };
   }
 
   function restore(state, key) {
@@ -327,12 +373,13 @@ export default function rain(env) {
       folded = Math.max(folded, ...boats.map((b) => b.id)); // numbers stay unique
     } else if (key === 'sweep') {
       const was = new Map(kept.boats.map((b) => [b.id, b]));
-      boats = boats.map((b) => (b.leaving ? b : was.get(b.id) ?? b));
+      boats = boats.map((b) => (b.leaving || b.sunk ? b : was.get(b.id) ?? b));
     } else {
       boats = boats.filter((b) => b.id !== key);
       if (kept.boat) boats.push(kept.boat);
     }
     for (const b of boats) b.vx = b.vy = 0;
+    for (const b of boats) if (!b.sunk) b.water = 0;
     water.current.fill(0); // or it would carry them straight off again
     held = null;
   }
