@@ -19,17 +19,22 @@ export default function pottery(env) {
   const hints = new Hints({
     shape: 'Press the side of the clay and move in or out',
     glaze: 'Choose a glaze jar, then paint the spinning pot',
-    shelf: 'Click the shelf to keep it and begin another',
+    shelf: 'Click an empty place on the shelf to keep it and begin another',
+    back: 'Click a pot on the shelf to bring it back to the wheel',
+    drop: 'Drag a pot off the shelf to let it go',
   });
   let W, H, cx, wheel, shelfY, backdrop, grain, volume;
   let profile, colours, specks;
-  let kept = [];
+  let kept = []; // one pot, or nothing, for each place on the shelf
   let glaze = 0;
   let mode = null; // 'clay' or 'glaze' while the hand is down
   let side = 1;
   let turn = 0;
   let clock = 0;
   let moving = null; // a finished pot on its way to the shelf
+  let coming = null; // a pot on its way back to the wheel
+  let grab = null; // a pot in the hand
+  let falling = [];
   let worked = 0;
   let commit = null; // makes the current press an undo step
 
@@ -135,7 +140,14 @@ export default function pottery(env) {
     hand.update(pointer, dt);
     clock += dt;
     turn += dt * (env.calm ? 1.6 : 7.5);
-    if (hand.pressed && !moving) begin(hand.pressed);
+    if (hand.pressed && !moving && !coming) begin(hand.pressed);
+    if (grab) carry(dt);
+    for (const p of falling) {
+      p.vy += 420 * dt;
+      p.y += p.vy * dt;
+      p.fade -= dt / 1.1;
+    }
+    falling = falling.filter((p) => p.fade > 0);
     if (!hand.down) mode = null;
 
     const h = height();
@@ -165,19 +177,76 @@ export default function pottery(env) {
         const k = Math.exp(-(((i - row) / 3.1) ** 2)) * ease(11, dt);
         if (k > 0.004) colours[i] = colours[i].map((v, c) => v + (colour[c] - v) * k);
       }
+      worked = Math.max(worked, 3);
       if (glaze) hints.done('glaze');
       touch = 0.1;
     }
     env.sound.rub(touch, mode === 'clay' ? 0.75 : 0.35);
 
+    if (coming) {
+      coming.t += dt * 0.9;
+      if (coming.t >= 1) coming = null;
+    }
     if (moving) {
       moving.t = Math.min(1, moving.t + dt * 0.9);
       if (moving.t === 1) {
-        kept.push(moving);
+        kept[moving.slot] = moving;
         moving = null;
         env.sound.thump(0.15);
       }
     }
+  }
+
+  const slotX = (i) => {
+    const s = shelves();
+    return s.x + (s.wide * (i + 0.5)) / s.slots;
+  };
+  const slotAt = (x) => {
+    const s = shelves();
+    return clamp(Math.floor(((x - s.x) / s.wide) * s.slots), 0, s.slots - 1);
+  };
+  const overShelf = (x, y) => {
+    const s = shelves();
+    return x > s.x - 10 && x < s.x + s.wide + 10 && y > shelfY - 120 && y < shelfY + 45;
+  };
+
+  function shelve(slot) {
+    moving = { profile, colours, volume, height: height(), slot, t: 0 };
+  }
+
+  function carry(dt) {
+    const { pot: p, slot } = grab;
+    if (!grab.moved && Math.hypot(hand.x - grab.x, hand.y - grab.y) > 10) {
+      grab.moved = true;
+      grab.commit();
+      kept[slot] = null;
+      Object.assign(p, { x: slotX(slot), y: shelfY - 3 });
+    }
+    if (grab.moved) {
+      p.x += (hand.x - p.x) * ease(18, dt);
+      p.y += (hand.y + 25 - p.y) * ease(18, dt);
+    }
+    if (hand.down && !hand.released) return;
+    const { moved } = grab;
+    grab = null;
+    if (!moved) bringBack(p, slot);
+    else if (overShelf(hand.x, hand.y)) kept[kept[slotAt(hand.x)] ? slot : slotAt(hand.x)] = p;
+    else {
+      falling.push(Object.assign(p, { vy: 0, fade: 1 }));
+      env.sound.thump(0.12);
+      hints.done('drop');
+    }
+  }
+
+  /** Trade places with what is on the wheel, unless that is still a plain lump. */
+  function bringBack(p, slot) {
+    env.mark();
+    kept[slot] = null;
+    if (worked > 2) shelve(slot);
+    ({ profile, colours, volume } = structuredClone(p));
+    worked = 99;
+    coming = { ...p, slot, t: 0 };
+    hints.done('back');
   }
 
   function smooth(t) {
@@ -196,11 +265,14 @@ export default function pottery(env) {
       env.sound.chime(392 + jar * 65, 0.05);
       return;
     }
-    const s = shelves();
-    if (x > s.x - 10 && x < s.x + s.wide + 10 && y > shelfY - 120 && y < shelfY + 45) {
+    if (overShelf(x, y)) {
+      const slot = slotAt(x);
+      if (kept[slot]) {
+        grab = { pot: kept[slot], slot, x, y, moved: false, commit: env.prepare() };
+        return;
+      }
       env.mark();
-      if (kept.length >= s.slots) kept.shift();
-      moving = { profile, colours, height: height(), t: 0 };
+      shelve(slot);
       lump();
       glaze = 0;
       hints.done('shelf');
@@ -274,15 +346,15 @@ export default function pottery(env) {
 
   function draw(ctx) {
     ctx.drawImage(backdrop, 0, 0, W, H);
-    const s = shelves();
-    const slot = (i) => s.x + (s.wide * (i + 0.5)) / s.slots;
-    kept.forEach((p, i) => {
+    const small = (p, x, y) => {
       ctx.save();
-      ctx.translate(slot(i), shelfY - 3);
+      ctx.globalAlpha = 1;
+      ctx.translate(x, y);
       ctx.scale(shelfScale(p), shelfScale(p));
       pot(ctx, p, p.height, false);
       ctx.restore();
-    });
+    };
+    kept.forEach((p, i) => p && small(p, slotX(i), shelfY - 3));
 
     // The turning wheel
     ctx.fillStyle = '#6d5d5e';
@@ -309,24 +381,37 @@ export default function pottery(env) {
     ctx.ellipse(cx + 9, wheel + 6, profile[0] + 13, profile[0] * 0.17 + 5, 0, 0, 7);
     ctx.fill();
 
+    if (coming) travel(ctx, coming, 1 - coming.t);
     ctx.save();
     const wobble = env.calm ? 0 : Math.sin(turn) * 0.8;
     ctx.translate(cx + wobble, wheel);
-    pot(ctx, { profile, colours }, height(), true);
+    if (!coming) pot(ctx, { profile, colours }, height(), true);
     ctx.restore();
-
-    if (moving) {
-      const t = smoothstep(0, 1, moving.t);
-      const k = lerp(1, shelfScale(moving), t);
+    if (grab?.moved) small(grab.pot, grab.pot.x, grab.pot.y);
+    for (const p of falling) {
+      // Shrinks away as it falls, since a pot is drawn in many layers.
       ctx.save();
-      ctx.translate(lerp(cx, slot(kept.length), t), lerp(wheel, shelfY - 3, t) - Math.sin(t * Math.PI) * 60);
-      ctx.scale(k, k);
-      pot(ctx, moving, moving.height, false);
+      ctx.translate(p.x, p.y);
+      ctx.scale(shelfScale(p) * p.fade, shelfScale(p) * p.fade);
+      pot(ctx, p, p.height, false);
       ctx.restore();
     }
 
+    if (moving) travel(ctx, moving, moving.t);
+
     GLAZES.forEach((g, i) => jar(ctx, g, jarX(i), jarY() + 4, i === glaze));
     if (mode === 'glaze') brush(ctx);
+  }
+
+  /** A pot between the wheel (0) and its place on the shelf (1). */
+  function travel(ctx, p, at) {
+    const t = smoothstep(0, 1, at);
+    const k = lerp(1, shelfScale(p), t);
+    ctx.save();
+    ctx.translate(lerp(cx, slotX(p.slot), t), lerp(wheel, shelfY - 3, t) - Math.sin(t * Math.PI) * 60);
+    ctx.scale(k, k);
+    pot(ctx, p, p.height, false);
+    ctx.restore();
   }
 
   function jar(ctx, g, x, y, chosen) {
@@ -374,11 +459,15 @@ export default function pottery(env) {
     ctx.restore();
   }
 
-  const capture = () => structuredClone({ profile, colours, volume, worked, kept: moving ? [...kept, moving] : kept });
+  function capture() {
+    const shelf = [...kept];
+    if (moving) shelf[moving.slot] = moving;
+    return structuredClone({ profile, colours, volume, worked, kept: shelf });
+  }
 
   function restore(state) {
     ({ profile, colours, volume, worked, kept } = structuredClone(state));
-    moving = null;
+    moving = coming = grab = null;
     mode = null;
   }
 
@@ -386,7 +475,7 @@ export default function pottery(env) {
     resize, update, draw, capture, restore,
     ambience: { frequency: 170, volume: 0.13, wander: 0.02 },
     hint: () => hints.next(),
-    cursor: () => (mode === 'glaze' ? 'none' : mode === 'clay' ? 'grabbing' : 'default'),
+    cursor: () => (mode === 'glaze' ? 'none' : mode === 'clay' || grab ? 'grabbing' : overShelf(hand.x, hand.y) && kept[slotAt(hand.x)] ? 'grab' : 'default'),
     state: () => ({ profile, colours, kept, height: height(), volume, cx, wheel, jarX, jarY: jarY(), shelf: { ...shelves(), y: shelfY } }),
   };
 }
