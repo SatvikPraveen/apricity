@@ -48,6 +48,15 @@ test('ripples travel outwards and die down', () => {
   assert.ok(Math.max(...w.height.map(Math.abs)) < 0.2);
 });
 
+test('steady rain does not push the whole surface down', () => {
+  const w = new Water(900);
+  for (let i = 0; i < 900; i++) {
+    for (let n = 0; n < 3; n++) w.bump(w.speed, Math.random() * 900, 10, -24);
+    w.update(1 / 60);
+  }
+  close(w.height.reduce((a, h) => a + h, 0) / w.count, 0, 0.5);
+});
+
 test('water stays finite under violent stirring and uneven frames', () => {
   const w = new Water(900);
   for (let i = 0; i < 600; i++) {

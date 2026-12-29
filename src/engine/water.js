@@ -43,6 +43,13 @@ export class Water {
       }
       for (let i = 0; i < count; i++) h[i] = clamp(h[i] + v[i] * s, -45, 45);
     }
+    // Waves move water about; they never add or remove any.
+    for (const array of [h, v]) {
+      let mean = 0;
+      for (let i = 0; i < count; i++) mean += array[i] / count;
+      for (let i = 0; i < count; i++) array[i] -= mean;
+    }
+    for (let i = 0; i < count; i++) h[i] = clamp(h[i], -45, 45);
     const fade = Math.exp(-1.1 * dt);
     let left = c[0];
     for (let i = 0; i < count; i++) {
