@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Nine quiet places to play with a cursor.",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "start": "node scripts/serve.mjs",

@@ -49,3 +49,7 @@ Plain JavaScript modules and Canvas 2D, with no dependencies and no build step.
 
 To add a place, make a folder with an `index.js` that exports a function returning
 `{ resize, update, draw, ambience, hint, cursor }`, then list it in `src/scenes/index.js`.
+
+## Licence
+
+Apricity is released under the [Apache License 2.0](LICENSE); see [NOTICE](NOTICE).
